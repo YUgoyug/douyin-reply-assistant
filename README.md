@@ -1,7 +1,6 @@
 # 抖音「白名单好友」AI 自动回复机器人（v0）
 
 一个跑在你自己 Linux 服务器上的小机器人：**只回复你在白名单里填的好友**，其它人一律不碰。
-参考了 GitHub 上 heibox-comment-bot、xhhRobot 等社区项目的思路，但平台操作是针对抖音网页版私信写的。
 
 > ⚠️ 重要：抖音没有开放「个人私信自动回复」的官方接口。
 > 这个机器人是用浏览器模拟真人操作网页版抖音（和社区同类项目做法一致），
@@ -63,17 +62,17 @@ douyin-friend-ai-bot/
 ## 运行环境
 
 - **系统**：Ubuntu / Debian 服务器（有桌面环境的 Windows/macOS 也能先本地试跑）
-- **Python**：3.9+（开发时用 3.12）
-- **依赖**：`playwright` + `httpx`，另需 Playwright 专用的 Chromium（脚本会自动装）
-- **AI 服务**：任意 **OpenAI 兼容**的对话接口（默认 DeepSeek），文字回复用一个模型，图片回复可另配一个视觉模型
+- **Python**：3.9+
+- **依赖**：`playwright` + `httpx`，另需 Playwright 专用的 Chromium
+- **AI 服务**：任意 **OpenAI 兼容**的对话接口，文字回复用一个模型，图片回复可另配一个视觉模型
 
 ---
 
 ## 快速开始（6 步）
 
 1. 电脑浏览器登录抖音网页版，导出并导入 Cookie（只做一次）
-2. 复制 `config/config.example.json` 为 `config/config.json`，填 AI 密钥、自己的抖音号、白名单好友
-3. 先在电脑上本地验证：登录、会话、AI 都通（可选但强烈建议）
+2. 复制 `config/config.example.json` 为 `config/config.json`，填  密钥、自己的抖音号、白名单好友
+3. 先在电脑上本地验证：登录、会话、AI 都通
 4. 把项目传到 Linux 服务器
 5. 服务器上一键准备（`bash scripts/setup_ubuntu.sh`）
 6. 安装 systemd 开机自启，收工
@@ -85,7 +84,7 @@ douyin-friend-ai-bot/
 > Cookie 等于你的登录凭证，会过期；过期后重新导一次覆盖即可。**别把 Cookie 发给任何人、别传公开仓库。**
 
 1. 用 Chrome / Edge 打开并登录 `https://www.douyin.com`，进一次私信页，确认能看到会话列表；
-2. 装浏览器扩展 **Cookie-Editor**（应用商店搜名字），在抖音页面上点它的图标 → **Export** → **Export as JSON**，会复制一段 JSON；
+2. 装浏览器扩展 **Cookie-Editor**，在抖音页面上点它的图标 → **Export** → **Export as JSON**，会复制一段 JSON；
 3. 在电脑上把内容存成 `cookies.json`（内容是一个 `[...]` 数组）；
 4. 在项目目录执行导入命令（自动转换并写入 `state/cookies.json`）：
 
@@ -93,7 +92,7 @@ douyin-friend-ai-bot/
 python src/main.py --import-cookie cookies.json
 ```
 
-> 如果服务器是无头环境（没有浏览器界面），扫码登录不方便，**推荐就用 Cookie 这种方式**：在电脑导入后，把 `state/cookies.json` 一起传到服务器即可。
+> 如果服务器是无头环境，扫码登录不方便，**推荐就用 Cookie 这种方式**：在电脑导入后，把 `state/cookies.json` 一起传到服务器即可。
 >
 > 另外也支持扫码登录一次并保存登录态：在**带图形界面的电脑**上运行
 > `python src/main.py --login-qr`，用手机抖音 App 扫码，登录态会存到 `state/douyin_storage.json`。
@@ -109,21 +108,20 @@ cp config/config.example.json config/config.json
 
 完整字段说明见下文「配置文件详解」。最核心的四处：
 
-**① AI 密钥**（默认接 DeepSeek，其它 OpenAI 兼容服务只改这三项）：
+**① AI 密钥**：
 
 ```json
 "ai": {
-  "base_url": "https://api.deepseek.com/v1",
-  "api_key": "sk-你的密钥",
-  "model": "deepseek-chat",
-  "vision_model": "GLM-4.5V"
+  "base_url": " ",
+  "api_key": " ",
+  "model": " ",
+  "vision_model": " "
 }
 ```
 
 - 只回文字可用不到 `vision_model`；想**回复图片**就填一个支持图片输入的视觉模型名
-- 换服务示例：硅基流动 `https://api.siliconflow.cn/v1`、Kimi `https://api.moonshot.cn/v1`、通义 `https://dashscope.aliyuncs.com/compatible-mode/v1`
 
-**② 你自己的抖音号（owner，可选但建议填）**：
+**② 你自己的抖音号（owner，可选）**：
 
 ```json
 "owner": {
@@ -229,7 +227,7 @@ scp state/cookies.json     用户名@服务器IP:/opt/douyin-ai-bot/state/
 
 ---
 
-### 第 5 步：服务器上一键准备（Ubuntu/Debian）
+### 第 5 步：服务器上一键准备
 
 登录服务器，执行：
 
@@ -244,7 +242,7 @@ bash scripts/setup_ubuntu.sh
 3. 下载 Playwright 专用 Chromium（装到 `ms-playwright/`）
 4. 若还没有 `config/config.json`，从示例复制一份
 
-然后先手动确认一遍（都在服务器项目目录执行）：
+然后先手动确认一遍：
 
 ```bash
 PLAYWRIGHT_BROWSERS_PATH=/opt/douyin-ai-bot/ms-playwright .venv/bin/python src/main.py --check-login
@@ -279,7 +277,7 @@ sudo systemctl restart douyin-friend-ai-bot
 ## 配置文件详解（config.json 全字段）
 
 以下为 `config/config.example.json` 的完整结构。所有字段都有默认值兜底：**可以不写的项会按默认值补**，
-但白名单至少得填一位好友、`ai.api_key` 必须填真实密钥（填「在这里填…」这种占位符会被当成没填）。
+但白名单至少得填一位好友、`ai.api_key` 必须填真实密钥。
 
 > 下面代码块里的 `//` 是讲解注释，**不是合法 JSON**——改配置请直接编辑 `config/config.example.json` 复制出来的 `config/config.json`，不要整段粘贴这段。
 
@@ -309,10 +307,10 @@ sudo systemctl restart douyin-friend-ai-bot
   },
 
   "ai": {                           // OpenAI 兼容接口
-    "base_url": "https://api.deepseek.com/v1",
+    "base_url": "",
     "api_key": "",
-    "model": "deepseek-chat",       // 文字回复用的模型
-    "vision_model": "GLM-4.5V",     // 图片回复用的视觉模型（可留空=复用 model）
+    "model": "",       // 文字回复用的模型
+    "vision_model": "",     // 图片回复用的视觉模型（可留空=复用 model）
     "temperature": 1.0,
     "max_tokens": 300,
     "timeout_seconds": 90,          // 单次 AI 请求超时
@@ -381,7 +379,7 @@ sudo systemctl restart douyin-friend-ai-bot
 1. **最新一条是自己发的** → 不回复，等对方先说话；
 2. **图片消息** → 若 `reply.images.enabled=false` 不回复；`policy="skip"` 跳过并记为已处理；
    `policy="vision"` 则截图交给视觉模型，生成一句文字回复；
-3. **语音 / 网页版不支持的卡片等**（文本是「暂不支持该消息类型」之类占位）→
+3. **语音 / 网页版不支持的卡片等** →
    `skip_non_text=true` 跳过并记为已处理（默认），避免每轮都去打扰；
 4. **文字消息** → 用消息指纹去重：同一句话处理过就不再回；再检查频率上限，
    没超就交给 AI 生成回复；
@@ -409,7 +407,7 @@ sudo systemctl restart douyin-friend-ai-bot
 | `python src/main.py` | 持续运行（前台，Ctrl+C 停止） |
 | `python src/main.py --config 其它路径.json` | 指定配置文件（默认 `config/config.json`） |
 
-附加开关：`--no-ai`（不调 AI）、`--dry-run`（演练，不真正发送）。
+附加开关：`--no-ai`（不调 AI）、`--dry-run`（不真正发送）。
 
 ---
 
@@ -458,4 +456,3 @@ sudo systemctl restart douyin-friend-ai-bot
 
 本项目仅供学习与个人使用。抖音平台规则可能禁止或限制自动化操作，请自行评估风险；
 使用本程序产生的一切后果（含账号风控、封禁等）与作者无关。
-`v0` 是给懂一点电脑、愿意自己动手的人准备的测试版本，请务必先在小范围验证。
