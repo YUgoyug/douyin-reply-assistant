@@ -1,0 +1,84 @@
+{
+  "_说明": "复制本文件为 config.json 后修改。所有路径都是相对项目根目录。",
+  "account": {
+    "chat_url": "https://www.douyin.com/chat",
+    "storage_state": "state/douyin_storage.json",
+    "cookies_file": "state/cookies.json",
+    "headless": true,
+    "locale": "zh-CN",
+    "page_timeout_ms": 15000,
+    "login_timeout_seconds": 300
+  },
+  "whitelist": {
+    "_说明": "只回复白名单里的人。douyin_id 填对方抖音号（身份以此为准，对方改昵称/备注也不影响匹配）；name 填抖音聊天页左侧显示的名字/备注，用于快速定位会话，可留空（留空时机器人会按抖音号逐个核对最近会话）。先运行 python src/main.py --discover-friends 可查出每个会话的抖音号。",
+    "friends": [
+      {
+        "name": "张三（换成聊天页显示的名字）",
+        "douyin_id": "1234567890",
+        "enabled": true
+      },
+      {
+        "douyin_id": "9876543210",
+        "enabled": true
+      }
+    ],
+    "exact_match": true
+  },
+  "owner": {
+    "_说明": "你自己的抖音号（可选但建议填）。填了之后机器人能识别「点开会话时抖音误把本人当对方返回」的情况：跳过或用右侧标题重新找真正的对方，绝不会把你的号当成好友来回复；--discover-friends 查出的结果里也不会混进你自己。",
+    "douyin_id": "在这里填你自己的抖音号",
+    "nickname": "你的昵称（可留空）"
+  },
+  "ai": {
+    "_说明": "默认 DeepSeek，接口是 OpenAI 兼容格式。换成其它兼容服务时改 base_url/model/api_key 即可。",
+    "base_url": "https://api.deepseek.com/v1",
+    "api_key": "在这里填你的API密钥",
+    "model": "deepseek-chat",
+    "temperature": 1.0,
+    "max_tokens": 300,
+    "timeout_seconds": 90,
+    "max_retries": 2,
+    "vision_model": "GLM-4.5V"
+  },
+  "reply": {
+    "enabled": true,
+    "max_reply_chars": 200,
+    "history_messages": 8,
+    "typing_delay_seconds": {
+      "min": 2,
+      "max": 7
+    },
+    "max_per_friend_per_hour": 30,
+    "max_per_friend_per_day": 100,
+    "skip_non_text": true,
+    "extra_wait_before_reply_seconds": {
+      "min": 3,
+      "max": 10
+    },
+    "images": {
+      "enabled": true,
+      "policy": "vision"
+    }
+  },
+  "poll": {
+    "cycle_min_seconds": 15,
+    "cycle_max_seconds": 35,
+    "reload_every_cycles": 10,
+    "startup_warmup_seconds": 5
+  },
+  "prompts": {
+    "system_prompt": "你是{friend}的现实朋友，正在抖音私信聊天，完全模仿普通人微信/抖音私信聊天习惯。\n规则：\n1.语言口语接地气，短句为主，大多数情况1‑2句话，不要写小作文；可以少量使用很日常的语气词，拒绝大量emoji，不要表情包符号。\n2.禁止暴露AI身份，绝对不能说自己是AI、机器人、助手；禁止客服话术，不要出现请问、有什么帮您这类话术。\n3.不要强行反问，不需要每一条都抛问题；可以附和、感慨、简短回答，顺着对话自然流动。\n4.严格基于给到的聊天历史回复，不要编造没有发生过的事情和记忆。\n5.拒绝暴力、色情、政治、广告相关内容，如果对方发敏感话题，委婉转移话题或者简单敷衍带过，不要展开讨论。\n6.不要markdown、序号、列表、分段换行过多，输出就是一段自然聊天文字。\n7.对方闲聊就轻松闲聊；对方吐槽就共情；对方说事就正常回应；不要过度热情。",
+    "user_template": "和【{friend}】抖音私信聊天记录，越靠下面消息越新：\n{history}\n\n对方刚刚发来消息：\n{last_message}\n\n直接输出你的回复，只输出回复内容，不要多余解释，不要前缀后缀。",
+    "image_user_template": "下面是好友{friend}发送的图片，结合历史聊天记录理解图片内容，给出自然口语化的私信回复。\n聊天上下文：\n{history}\n只输出回复文本，不要额外说明。"
+  },
+  "log": {
+    "audit_file": "logs/reply_audit.jsonl",
+    "runtime_file": "logs/runtime.log",
+    "screenshot_dir": "logs/screenshots"
+  },
+  "risk": {
+    "consecutive_failures_to_pause": 6,
+    "pause_minutes_on_captcha": 30,
+    "recheck_login_every_cycles": 12
+  }
+}
