@@ -1,0 +1,75 @@
+{
+  "account": {                      // 浏览器与登录
+    "chat_url": "https://www.douyin.com/chat",
+    "storage_state": "state/douyin_storage.json",  // 扫码登录态（可选）
+    "cookies_file": "state/cookies.json",          // Cookie-Editor 导入的文件
+    "headless": true,               // 无头模式；本地调试可改 false 看浏览器
+    "locale": "zh-CN",
+    "page_timeout_ms": 15000,       // 单次页面操作超时
+    "login_timeout_seconds": 300    // --login-qr 等扫码的最长时间
+  },
+
+  "whitelist": {                    // 只回复这里的人
+    "friends": [
+      { "name": "张三", "douyin_id": "1234567890", "enabled": true },
+      { "douyin_id": "9876543210", "enabled": true }
+    ],
+    "exact_match": true             // 按 name 定位会话时是否要求全名精确匹配
+  },
+
+  "owner": {                        // 你自己的抖音号（可选但建议填）
+    "douyin_id": "",                //   填了可避免把你自己当好友
+    "nickname": ""
+  },
+
+  "ai": {                           // OpenAI 兼容接口
+    "base_url": "",
+    "api_key": "",
+    "model": "",       // 文字回复用的模型
+    "vision_model": "",     // 图片回复用的视觉模型（可留空=复用 model）
+    "temperature": 1.0,
+    "max_tokens": 300,
+    "timeout_seconds": 90,          // 单次 AI 请求超时
+    "max_retries": 2                // 429/5xx/超时自动重试次数
+  },
+
+  "reply": {
+    "enabled": true,                // false = 只监视、一律不自动发送
+    "max_reply_chars": 200,         // 回复最长字符数（超出按句子截断）
+    "history_messages": 8,          // 喂给 AI 的聊天上下文条数
+    "typing_delay_seconds": { "min": 2, "max": 7 },   // 发送前模拟打字停顿
+    "extra_wait_before_reply_seconds": { "min": 3, "max": 10 },  // 额外的随机停顿
+    "max_per_friend_per_hour": 30,  // 每个好友每小时最多回复条数
+    "max_per_friend_per_day": 100,  // 每个好友每天最多回复条数
+    "skip_non_text": true,          // 语音/不支持的卡片等：true=跳过并记为已处理
+    "images": {
+      "enabled": true,              // false = 图片消息不回
+      "policy": "vision"            // "vision"=截图交给视觉模型回；"skip"=一律跳过
+    }
+  },
+
+  "poll": {                         // 主循环节奏
+    "cycle_min_seconds": 15,        // 每轮间隔下限
+    "cycle_max_seconds": 35,        // 每轮间隔上限（随机取）
+    "reload_every_cycles": 10,      // 每 N 轮刷新一次页面防掉线
+    "startup_warmup_seconds": 5     // 启动后先等几秒再开跑
+  },
+
+  "prompts": {                      // AI 人设与模板（可整段替换）
+    "system_prompt": "你是{friend}的现实朋友……",   // 支持 {friend} 占位
+    "user_template": "和【{friend}】抖音私信聊天记录……{history}……{last_message}……",
+    "image_user_template": "下面是好友{friend}发送的图片……{history}……"
+  },
+
+  "log": {
+    "audit_file": "logs/reply_audit.jsonl",     // 审计：每条动作一行
+    "runtime_file": "logs/runtime.log",         // 运行日志（2MB 滚动 ×3）
+    "screenshot_dir": "logs/screenshots"        // 故障截图/源码/会话列表
+  },
+
+  "risk": {                         // 自我保护
+    "consecutive_failures_to_pause": 6,   // 连续出错 N 轮就长暂停
+    "pause_minutes_on_captcha": 30,       // 长暂停分钟数（如遇到安全验证）
+    "recheck_login_every_cycles": 12      // 每 N 轮复查一次登录是否还有效
+  }
+}
