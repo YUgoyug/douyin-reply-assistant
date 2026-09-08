@@ -1,0 +1,9 @@
+# 不要提交敏感信息
+config/config.json
+state/
+logs/
+*.log
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
