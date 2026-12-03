@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 from typing import Any
+from reply_engine import message_kind
+from state_store import msg_fingerprint
 
-DEFAULT_SYSTEM = (
-    "你是「{friend}」在抖音上的一位朋友，正在用抖音私信和对方聊天。"
-    "请用自然、口语化的中文回复，语气像真人朋友，简短（一般一两句话），"
-    "不要用 Markdown/列表/标题/表情符号堆砌，不要提你是 AI 或机器人，"
-    "不要问『有什么可以帮你』这类客服话，不要每条都反问。根据上下文自然地接话。"
-)
+DEFAULT_SYSTEM = '你帮助账号主人回复与{friend}的私信。自然口语化，具体回应问题；被问身份时如实说明是AI助手，不冒充本人，不编造模型名称。'
 
 DEFAULT_USER_TEMPLATE = (
     "以下是和「{friend}」的抖音私信最近聊天记录（越靠后越新）：\n"
@@ -28,6 +25,43 @@ DEFAULT_IMAGE_USER_TEMPLATE = (
 )
 
 IMAGE_PLACEHOLDER = "[图片]"
+
+def pending_image_turn(messages: list[dict[str, Any]], stop_fingerprint: str = ''):
+    """Attach the newest image in this unanswered turn, including following questions."""
+    pending = []
+    image_src = ''
+    for message in messages:
+        kind = message_kind(message)
+        if message.get('from_me') or kind not in ('text', 'image'):
+            break
+        text = message_text(message)
+        source = str(message.get('img_src') or '')
+        fingerprint = msg_fingerprint(f'__image__|{source}') if kind == 'image' else msg_fingerprint(text)
+        if stop_fingerprint and fingerprint == stop_fingerprint:
+            break
+        if kind == 'image' and not image_src:
+            image_src = source
+        pending.append(text if kind == 'text' else '[图片]')
+    if not image_src:
+        return None
+    count = len(pending)
+    return messages[count:], '\n'.join(reversed(pending)), count, image_src
+
+
+def pending_text_turn(messages: list[dict[str, Any]], stop_fingerprint: str = "") -> tuple[list[dict[str, Any]], str, int]:
+    """Separate the latest consecutive unanswered text messages from older history."""
+    pending = []
+    for message in messages:
+        if message.get("from_me") or message_kind(message) != "text":
+            break
+        text = message_text(message)
+        if stop_fingerprint and msg_fingerprint(text) == stop_fingerprint:
+            break
+        pending.append(text)
+    if not pending:
+        return messages[1:], message_text(messages[0]) if messages else "", min(len(messages), 1)
+    count = len(pending)
+    return messages[count:], "\n".join(reversed(pending)), count
 
 
 def message_text(m: dict[str, Any]) -> str:

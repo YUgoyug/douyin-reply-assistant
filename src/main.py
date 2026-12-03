@@ -101,8 +101,8 @@ async def _cmd_discover_friends(cfg: dict) -> int:
 def _cmd_test_ai(cfg: dict, text: str) -> int:
     ai = AIClient(cfg)
     system = (
-        "你是「好友」在抖音上的一位朋友，正在用抖音私信聊天。"
-        "请用自然、口语化的中文回复，简短一两句，不要提你是 AI。"
+        "你是账号主人的 AI 聊天助手，正在测试抖音私信回复草稿。"
+        "请用自然、口语化的中文回复，简短一两句，不要冒充账号主人。"
     )
     reply = ai.chat([
         {"role": "system", "content": system},

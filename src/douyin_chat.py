@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -46,6 +47,11 @@ class DouyinPageError(RuntimeError):
     pass
 
 
+class MessageNotSent(DouyinPageError):
+    """Failure before any send action; distinct from uncertain delivery."""
+    pass
+
+
 class FriendNotFound(DouyinPageError):
     """会话列表/搜索里找不到这位白名单好友（可能对方还没发过私信）。"""
 
@@ -57,8 +63,20 @@ class FriendMismatch(DouyinPageError):
 def _css_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
+def display_name_key(value: str) -> str:
+    """HTML renders ordinary spaces as NBSP in some conversation titles."""
+    return str(value or '').replace('\u00a0', ' ').strip()
+
 
 async def first_visible(page: Page, selectors: tuple[str, ...], timeout_ms: int = 15000) -> Locator:
+    # Try every already-visible variant before waiting on absent variants.
+    for selector in selectors:
+        locator = page.locator(selector).first
+        try:
+            if await locator.is_visible():
+                return locator
+        except Exception:
+            continue
     per = max(400, timeout_ms // max(1, len(selectors)))
     for selector in selectors:
         locator = page.locator(selector).first
@@ -77,6 +95,8 @@ async def _any_visible(page: Page, selectors: tuple[str, ...], timeout_ms: int =
         try:
             if await locator.count() and await locator.is_visible():
                 return True
+            if timeout_ms <= 0:
+                continue
             await locator.wait_for(state="visible", timeout=per)
             return True
         except Exception:
@@ -98,8 +118,8 @@ def _clean_message_text(raw: object) -> str:
     return "\n".join(lines).strip()
 
 
-def _extract_user_payload(payload: Any) -> dict[str, Any] | None:
-    """从 user/info 接口返回里递归找出“会话对方”的用户对象。"""
+def _extract_user_payloads(payload: Any) -> list[dict[str, Any]]:
+    """Keep every returned identity; batched responses can end with a different user."""
     found: list[dict[str, Any]] = []
 
     def walk(node: Any) -> None:
@@ -115,7 +135,7 @@ def _extract_user_payload(payload: Any) -> dict[str, Any] | None:
                 walk(value)
 
     walk(payload)
-    return found[-1] if found else None
+    return found
 
 
 class DouyinChat:
@@ -132,32 +152,39 @@ class DouyinChat:
         async def _on_response(resp: Any) -> None:
             try:
                 url = resp.url or ""
-                if "/aweme/v1/web/im/user/info/" not in url:
+                if not any(path in url for path in (
+                    "/aweme/v1/web/im/user/info/",
+                    "/aweme/v1/web/user/profile/other/",
+                    "/aweme/v1/web/user/profile/scene/",
+                )):
                     return
                 if resp.status != 200:
                     return
                 body = await resp.text()
                 data = json.loads(body)
-                user = _extract_user_payload(data)
-                if user:
-                    self._user_info_events.append(user)
+                self._user_info_events.extend(_extract_user_payloads(data))
+                self._user_info_events = self._user_info_events[-512:]
             except Exception:  # noqa: BLE001 监听失败只影响身份核验，不影响主流程
                 pass
 
         self.page.on("response", _on_response)
 
     # ── 登录状态 ──────────────────────────────────────────────
-    async def login_state(self) -> str:
-        try:
-            await self.page.wait_for_timeout(800)
-        except Exception:
-            return "unknown"
-        if await _any_visible(self.page, RISK_MARKERS, 1500):
+    async def login_state(self, *, fast: bool = False) -> str:
+        # Poll current state without waiting for absent login/risk dialogs.
+        # Initial load and uncertain states retain the full settling checks.
+        if not fast:
+            try:
+                await self.page.wait_for_timeout(800)
+            except Exception:
+                return 'unknown'
+        probe_timeout = 0 if fast else 1500
+        if await _any_visible(self.page, RISK_MARKERS, probe_timeout):
             return "risk"
-        if await _any_visible(self.page, LOGIN_MARKERS, 1500):
-            return "ok"
-        if await _any_visible(self.page, LOGIN_REQUIRED_MARKERS, 1500):
+        if await _any_visible(self.page, LOGIN_REQUIRED_MARKERS, probe_timeout):
             return "login_required"
+        if await _any_visible(self.page, LOGIN_MARKERS, probe_timeout):
+            return "ok"
         # 兜底：会话列表/搜索框出现就算已登录
         try:
             count = await self.page.locator(CONVERSATION_ITEM).count()
@@ -202,7 +229,16 @@ class DouyinChat:
                         const lines = (row.innerText || "").split("\n").map(s => s.trim()).filter(Boolean);
                         title = lines[0] || "";
                     }
-                    out.push({index, title, row_text: (row.innerText || "").trim()});
+                    const conversationIcon = !!row.querySelector('[class*="commonConversationIcon"]');
+                    const personAvatar = !!row.querySelector('[class*="commonIMAvataravatarContainer"] .semi-avatar');
+                    const unread = !!row.querySelector('[class*="ConversationItemUnReadCount"]');
+                    const previewNode = row.cloneNode(true);
+                    for (const sel of titleSelectors) previewNode.querySelectorAll(sel).forEach(el => el.remove());
+                    previewNode.querySelectorAll('[class*="ConversationItemUnReadCount"]').forEach(el => el.remove());
+                    out.push({index, title, row_text: (row.innerText || "").trim(),
+                        has_unread: unread, preview: (previewNode.textContent || '').trim(),
+                        private_candidate: personAvatar && !conversationIcon,
+                        group_or_system: conversationIcon});
                 });
                 return out;
             }""",
@@ -315,7 +351,7 @@ class DouyinChat:
                 except DouyinPageError as exc:
                     tried.append(str(exc)[:100])
                     continue
-                user = await self._identity_after_open(mark, timeout_ms=5000)
+                user = await self._identity_after_open(mark, timeout_ms=1000 if douyin_id else 5000)
                 ok, why = await self._identity_ok(user, name=name, douyin_id=douyin_id)
                 if not ok:
                     # 点击“已在打开”的会话时抖音可能返回的是本人，而非对方；
@@ -390,9 +426,11 @@ class DouyinChat:
         """
         if not header:
             return None
-        for user in reversed(self._user_info_events):
-            if str(user.get("nickname") or "").strip() == header:
-                return user
+        matches = [user for user in self._user_info_events
+                   if display_name_key(user.get('nickname')) == display_name_key(header)]
+        accounts = {str(user.get('unique_id') or user.get('short_id') or '') for user in matches}
+        if len(accounts) == 1 and '' not in accounts:
+            return matches[-1]
         return None
 
     def _is_self(self, user: dict[str, Any] | None) -> bool:
@@ -422,7 +460,7 @@ class DouyinChat:
                 f"该会话是「{shown}」（抖音号 {actual or '未知'}），"
                 f"与白名单抖音号 {douyin_id} 不一致"
             )
-        if name and shown == name:
+        if name and display_name_key(shown) == display_name_key(name):
             return True, ""
         header = await self._right_header_name()
         if name and header == name:
@@ -600,6 +638,7 @@ class DouyinChat:
                     }
                     out.push({
                         from_me: mine,
+                        is_user_bubble: !!box.querySelector(contentSel),
                         y: br.y,
                         has_image: !!imgEl,
                         img_src: imgEl ? (imgEl.currentSrc || imgEl.src || '') : '',
@@ -623,7 +662,7 @@ class DouyinChat:
         for item in data or []:
             text = _clean_message_text(item.get("text"))
             if item.get("has_image") or text:
-                kind = "image" if item.get("has_image") else "text"
+                kind = "image" if item.get("has_image") else "text" if item.get("is_user_bubble") else "system"
                 messages.append({
                     "from_me": bool(item.get("from_me")),
                     "kind": kind,
@@ -634,49 +673,52 @@ class DouyinChat:
         return messages[:limit]
 
     # ── 图片消息截图 ─────────────────────────
-    async def capture_newest_image_png(self) -> bytes:
-        """把聊天区“最下面（最新）那张图片”截成 PNG 字节，供视觉模型识别。
+    async def capture_newest_image_png(self, expected_src: str) -> bytes:
+        """Export the verified chat image at its loaded native resolution as PNG.
 
-        网页版图片可能是内嵌 data:image，也可能是外链地址；统一用 Playwright
-        元素截图拿真实像素最稳。找不到图片时抛 DouyinPageError。
+        Element screenshots shrink dense questions to the chat thumbnail size.
+        Never silently fall back to a low-resolution thumbnail.
         """
-        selectors = ('img[class*="MessageItemImage"]', 'img[src^="data:image"]')
-        for selector in selectors:
-            try:
-                idx = await self.page.evaluate(
-                    r"""([sel]) => {
-                        const imgs = [...document.querySelectorAll(sel)].filter(el => {
-                            const r = el.getBoundingClientRect();
-                            return r.width > 0 && r.height > 0;
-                        });
-                        if (!imgs.length) return -1;
-                        let best = 0, by = -Infinity;
-                        imgs.forEach((el, i) => {
-                            const r = el.getBoundingClientRect();
-                            if (r.y > by) { by = r.y; best = i; }
-                        });
-                        return best;
-                    }""",
-                    [selector],
-                )
-                if idx is None or int(idx) < 0:
-                    continue
-                loc = self.page.locator(selector).nth(int(idx))
-                try:
-                    await loc.scroll_into_view_if_needed(timeout=5000)
-                except Exception:
-                    pass
-                await self.page.wait_for_timeout(400)
-                png = await loc.screenshot()
-                if png:
-                    return png
-            except Exception as exc:  # noqa: BLE001
-                raise DouyinPageError(f"图片消息截图失败: {exc}") from exc
-        raise DouyinPageError("聊天里没找到图片消息，无法回复")
+        if not expected_src:
+            raise DouyinPageError('图片来源为空，无法核对当前消息')
+        try:
+            await self.page.wait_for_function('''([listSel, src]) => {
+                const list = document.querySelector(listSel);
+                return list && [...list.querySelectorAll('img')].some(el =>
+                    (el.currentSrc || el.src) === src && el.complete && el.naturalWidth > 0);
+            }''', arg=[','.join(MESSAGE_LIST), expected_src], timeout=5000)
+            # Locate and export in one DOM snapshot; scrolling can recycle image nodes.
+            exported = await self.page.evaluate('''([listSel, src]) => {
+                const list = document.querySelector(listSel);
+                const matches = list ? [...list.querySelectorAll('img')].filter(el => {
+                    const r = el.getBoundingClientRect();
+                    return (el.currentSrc || el.src) === src && el.complete && el.naturalWidth > 0 && r.width > 0 && r.height > 0;
+                }) : [];
+                matches.sort((a,b) => b.getBoundingClientRect().y - a.getBoundingClientRect().y);
+                const el = matches[0];
+                if (!el) throw new Error('Verified image changed or is not loaded');
+                const w = el.naturalWidth, h = el.naturalHeight;
+                if (w * h > 25000000) throw new Error('Image exceeds 25 megapixels');
+                const canvas = document.createElement('canvas');
+                canvas.width = w; canvas.height = h;
+                canvas.getContext('2d').drawImage(el, 0, 0);
+                return {url: canvas.toDataURL('image/png'), width:w, height:h,
+                        displayWidth:el.getBoundingClientRect().width};
+            }''', [','.join(MESSAGE_LIST), expected_src])
+            logger.info('Image input: native=%sx%s display_width=%.0f',
+                        exported['width'], exported['height'], exported['displayWidth'])
+            return base64.b64decode(exported['url'].split(',', 1)[1], validate=True)
+        except DouyinPageError:
+            raise
+        except Exception as exc:
+            raise DouyinPageError(f'图片消息截图失败: {exc}') from exc
 
     # ── 发送文字消息 ──────────────────────────────────────────
     async def send_text(self, text: str) -> None:
         editor = await first_visible(self.page, MESSAGE_INPUTS, self.timeout_ms)
+        draft = (await editor.inner_text()).replace('\u200b', '').replace('\ufeff', '').strip()
+        if draft:
+            raise MessageNotSent("输入框已有草稿，保留原文并暂停发送")
         try:
             await editor.click(timeout=5000)
         except Exception:
@@ -694,13 +736,14 @@ class DouyinChat:
                     const sels = inputSel.split('|').filter(Boolean);
                     const es = [...sels.flatMap(sel => document.querySelectorAll(sel)),
                                 ...document.querySelectorAll('[contenteditable="true"]')];
-                    return es.some(e => (e.innerText || '').includes(txt));
+                    const norm = value => (value || '').replace(/[\s\u200b\u200c\u200d\ufeff]+/g, '');
+                    return es.some(e => norm(e.innerText || e.textContent || e.value) === norm(txt));
                 }""",
-                arg=[text[:40], "|".join(MESSAGE_INPUTS)],
+                arg=[text, "|".join(MESSAGE_INPUTS)],
                 timeout=6000,
             )
         except Exception as exc:
-            raise DouyinPageError("文字没能写进输入框（页面结构可能变了）") from exc
+            raise MessageNotSent("文字没能写进输入框（页面结构可能变了）") from exc
 
         await self.page.wait_for_timeout(500)
         await self._trigger_send()
@@ -766,7 +809,6 @@ class DouyinChat:
             )
         except Exception as exc:
             raise DouyinPageError("发送后没能确认新消息出现，为避免重复发送不再自动重试") from exc
-        await self.page.wait_for_timeout(1500)
     # ── 故障现场保存 ──────────────────────────────────────────
     async def save_failure_artifacts(self, folder: str | Path, tag: str) -> list[str]:
         folder = Path(folder)

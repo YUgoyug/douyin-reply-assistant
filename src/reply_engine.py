@@ -29,6 +29,12 @@ DOUYIN_UNSUPPORTED_MARKERS = (
 KIND_TEXT = "text"
 KIND_IMAGE = "image"
 KIND_UNSUPPORTED = "unsupported"
+KIND_SYSTEM = "system"
+SYSTEM_NOTICES = (
+    "对方回复或关注你之前，只能发送一条文字消息",
+    "请礼貌发言，自觉遵守《抖音自律公约》",
+    "我们已互相关注，可以开始聊天了",
+)
 
 NON_TEXT_FP = msg_fingerprint("__non_text__")
 
@@ -68,6 +74,9 @@ def _parse(iso: str) -> datetime:
 def message_kind(msg: dict[str, Any]) -> str:
     """判断一条消息是 文字 / 图片 / 不支持(语音卡片等)。"""
     kind = str(msg.get("kind") or "")
+    text = str(msg.get("text", "")).strip()
+    if kind == KIND_SYSTEM or any(marker in text for marker in SYSTEM_NOTICES):
+        return KIND_SYSTEM
     if kind == KIND_IMAGE:
         return KIND_IMAGE
     text = str(msg.get("text", "")).strip()
@@ -107,6 +116,9 @@ def decide_reply(
     newest_from_me = bool(newest.get("from_me"))
     kind = message_kind(newest)
     newest_text = str(newest.get("text", "")).strip()
+
+    if kind == KIND_SYSTEM:
+        return Decision("nothing", "抖音系统提示，不是对方发来的消息，不触发回复")
 
     if newest_from_me:
         # 对方还没回我们，等下一轮

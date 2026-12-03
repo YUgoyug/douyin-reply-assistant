@@ -1,9 +1,20 @@
-# 不要提交敏感信息
-config/config.json
+# Local credentials and generated data
+config/*
+!config/config.example.json
 state/
 logs/
-*.log
-.DS_Store
-__pycache__/
-*.pyc
+private-output/
+outputs/
+tools/
 .venv/
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+.env
+.env.*
+cookies*.json
+*storage*.json
+*.pem
+*.key
+.DS_Store

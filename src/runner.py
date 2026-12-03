@@ -19,8 +19,8 @@ from ai_client import AIError, AIClient
 from audit_logger import AuditLogger
 from browser_manager import BrowserSession, LoginError, has_any_login_material
 from config_loader import enabled_friends, owner_identity
-from douyin_chat import DouyinChat, DouyinPageError, FriendNotFound
-from prompts import build_system_prompt, build_user_prompt
+from douyin_chat import DouyinChat, DouyinPageError, FriendNotFound, MessageNotSent
+from prompts import build_system_prompt, build_user_prompt, pending_text_turn, pending_image_turn
 from reply_engine import decide_reply
 from state_store import StateStore
 
@@ -80,7 +80,7 @@ async def handle_friend(
     state_key = actual_id or key  # 状态按抖音号记：昵称/备注改了也不串
 
     try:
-        messages = await chat.read_messages(limit=int(reply_cfg.get("history_messages", 8)) + 6)
+        messages = await chat.read_messages(limit=int(reply_cfg.get("history_messages", 8)) + int(reply_cfg.get("pending_messages", 20)))
     except Exception as exc:  # noqa: BLE001
         result.update(action="error", reason=f"读取消息失败: {exc}")
         logger.warning("[%s] %s", name, result["reason"])
@@ -91,6 +91,12 @@ async def handle_friend(
         return result
 
     state = store.friend_state(state_key)
+    if state.get("retry_not_before", 0) > time.time():
+        result.update(action="nothing", reason="上次未能发送，等待后重新检查")
+        return result
+    if state.get("pending_send_fp"):
+        result.update(action="error", reason="上一次发送结果尚未确认，暂停此联系人，避免重复发送")
+        return result
     decision = decide_reply(
         friend=name,
         messages=messages,
@@ -108,7 +114,7 @@ async def handle_friend(
             logger.debug("[%s] %s", name, decision.reason)
         return result
 
-    if decision.action == "reply" and not reply_cfg.get("enabled", True):
+    if decision.action == "reply" and not reply_cfg.get("enabled", True) and not dry_run:
         result.update(action="nothing", reason="自动回复已关闭（reply.enabled=false），仅监视不发送")
         logger.info("[%s] %s", name, result["reason"])
         return result
@@ -126,17 +132,31 @@ async def handle_friend(
         audit.log({"event": "decide", **{k: v for k, v in result.items() if k != "friend"}})
         return result
 
-    # 历史记录：去掉最新那条待回复消息本身（messages 最新在前，去掉第 0 条）
     history = messages[1:]
+    prompt_incoming = incoming
+    if kind == "text":
+        history, prompt_incoming, pending_count = pending_text_turn(messages, state.get("last_replied_fp", ""))
+        result["pending_message_count"] = pending_count
+        result["incoming_text"] = prompt_incoming[:1000]
+        logger.info("[%s] 合并本轮 %d 条待回复文字", name, pending_count)
     system_prompt = build_system_prompt(name, cfg["prompts"])
+
+    image_src = str(messages[0].get('img_src') or '') if kind == 'image' else ''
+    if reply_cfg.get('images', {}).get('enabled', False):
+        visual_turn = pending_image_turn(messages, state.get('last_replied_fp', ''))
+        if visual_turn:
+            history, prompt_incoming, pending_count, image_src = visual_turn
+            result['pending_message_count'] = pending_count
+            result['incoming_text'] = prompt_incoming[:1000]
+    use_image = kind == 'image' or bool(image_src)
 
     # 图片消息：把最新那张图截下来，转 base64 交给视觉模型
     image_b64: str | None = None
-    if kind == "image":
+    if use_image:
         try:
-            png_bytes = await chat.capture_newest_image_png()
+            png_bytes = await chat.capture_newest_image_png(image_src)
         except DouyinPageError as exc:
-            result.update(action="error", reason=f"读取图片失败: {exc}")
+            result.update(action="error", reason=f"读取图片失败: {exc}", retry_base_seconds=3)
             audit.log({"event": "image_error", "friend": name, "reason": str(exc)})
             logger.error("[%s] %s", name, result["reason"])
             return result
@@ -145,10 +165,10 @@ async def handle_friend(
     user_prompt = build_user_prompt(
         name,
         history,
-        incoming,
+        prompt_incoming,
         cfg["prompts"],
         max_history=int(reply_cfg.get("history_messages", 8)),
-        image=(kind == "image"),
+        image=use_image,
     )
 
     started = time.time()
@@ -175,7 +195,8 @@ async def handle_friend(
         return result
 
     result["reply_text"] = reply_text
-    result["ai_model"] = (cfg["ai"].get("vision_model", "") if kind == "image"
+    result['used_image'] = use_image
+    result["ai_model"] = (cfg["ai"].get("vision_model") or cfg['ai'].get('model', '') if use_image
                          else cfg["ai"].get("model", ""))
 
     if dry_run:
@@ -191,8 +212,28 @@ async def handle_friend(
     logger.info("[%s] 模拟停顿 %.1f 秒后发送……", name, delay)
     await asyncio.sleep(delay)
 
+    # Another message or a manual reply may arrive while the model is composing.
+    current = await chat.read_messages(limit=2)
+    if not current or current[0].get("from_me") or (
+        current[0].get("text") != messages[0].get("text")
+        or current[0].get("kind") != messages[0].get("kind")
+        or current[0].get("img_src") != messages[0].get("img_src")
+    ):
+        result.update(action="nothing", reason="生成期间聊天发生变化，重新读取后再回复")
+        return result
+    if await chat._right_header_name() != cfg_name:
+        result.update(action="error", reason="发送前会话标题不匹配，已暂停")
+        return result
+    store.set(state_key, "pending_send_fp", decision.fingerprint)
+
     try:
         await chat.send_text(reply_text)
+    except MessageNotSent as exc:
+        store.update(state_key, pending_send_fp="", retry_not_before=time.time() + 60,
+            last_send_error=str(exc))
+        result.update(action="error", reason=f"未触发发送: {exc}")
+        audit.log({"event": "not_sent", "friend": name, "reason": str(exc)})
+        return result
     except DouyinPageError as exc:
         result.update(action="error", reason=f"发送失败: {exc}")
         audit.log({
@@ -204,6 +245,7 @@ async def handle_friend(
 
     store.update(
         state_key,
+        pending_send_fp="",
         last_replied_fp=decision.fingerprint,
         last_replied_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         last_reply_text=reply_text[:200],
@@ -213,7 +255,7 @@ async def handle_friend(
     store.set(state_key, "replied_at", replied_at[-100:])
 
     result.update(action="replied", reason="已回复", elapsed_ms=elapsed_ms)
-    audit.log({"event": "replied", **{k: v for k, v in result.items() if k != "friend"}})
+    audit.log({"event": "replied", **result})
     logger.info("[%s] 已回复: %s", name, reply_text[:120])
     return result
 

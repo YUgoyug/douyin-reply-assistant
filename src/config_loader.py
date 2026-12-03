@@ -105,7 +105,7 @@ def load_config(config_path: str | Path) -> dict[str, Any]:
 
 def validate_config(cfg: dict[str, Any]) -> None:
     friends = [f for f in cfg.get("whitelist", {}).get("friends", []) if f.get("enabled", True)]
-    if not friends:
+    if not friends and cfg.get("reply", {}).get("enabled", True) and cfg.get("reply", {}).get("scope") != "all_incoming_private":
         raise ValueError("白名单为空：请在 config.json 的 whitelist.friends 里至少填一位好友（填对方抖音号 douyin_id，建议再填聊天页显示的名字 name）")
     owner_nick, owner_id = owner_identity(cfg)
     if owner_id:

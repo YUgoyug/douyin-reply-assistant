@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#101923"><title>私信助手 · 手机控制</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><main>
+<header><div class="mark">私</div><div><p class="eyebrow">随时掌握回复状态</p><h1>私信助手</h1></div></header>
+<div id="notice" role="status" hidden></div>
+<section id="login" class="card"><h2>连接你的助手</h2><p>输入电脑上生成的访问密码</p><form id="loginForm"><label for="password">访问密码</label><input id="password" type="password" autocomplete="current-password" required placeholder="粘贴访问密码"><button type="submit" class="primary">登录控制台</button></form><p class="hint">这不是你的抖音或 ChatGPT 密码</p></section>
+<div id="dashboard" hidden>
+<section class="card status"><div class="status-top"><span id="stateBadge" class="badge">读取中</span><button id="refresh" class="text-button">刷新</button></div><h2 id="stateTitle">正在连接</h2><p id="stateDetail">获取最新状态</p><div class="actions"><button id="start" class="primary">开启自动回复</button><button id="stop" class="danger">暂停回复</button></div><p class="hint">只回复收到的一对一私信 · 群聊不回复</p></section>
+<div class="metrics"><div class="card"><span>待处理会话</span><strong id="pending">—</strong></div><div class="card"><span>延后重试</span><strong id="retry">—</strong></div></div>
+<section class="card"><h2>回复偏好</h2><form id="settingsForm"><label class="switch-row" for="images"><span>识别私信图片<small>看图后结合聊天内容回复</small></span><input id="images" type="checkbox" role="switch"></label><label for="preference">补充回复要求</label><textarea id="preference" maxlength="1000" rows="4" placeholder="例如：更简短一点，多接对方的梗"></textarea><p class="hint">留空继续使用当前热梗风格和末尾不加句号的设置</p><button type="submit" class="secondary">保存回复偏好</button></form><p class="hint" id="limits"></p></section>
+<section class="card"><h2>最近动态</h2><p class="hint">这里只显示处理状态，不展示聊天正文</p><ul id="events"></ul></section>
+<footer><p>电脑保持开机、联网，助手才能继续运行</p><p id="heartbeat"></p><button id="logout" class="text-button">退出登录</button></footer>
+</div></main></body></html>

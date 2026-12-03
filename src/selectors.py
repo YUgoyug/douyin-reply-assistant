@@ -7,16 +7,27 @@
 """
 from __future__ import annotations
 
+# This project's UI-selector module shares a name with Python's stdlib module.
+# Preserve its public networking API for http.server/socketserver imports.
+import importlib.util as _import_util
+import os as _os
+_spec = _import_util.spec_from_file_location('_python_stdlib_selectors', _os.path.join(_os.path.dirname(_os.__file__), 'selectors.py'))
+_stdlib_selectors = _import_util.module_from_spec(_spec)
+_spec.loader.exec_module(_stdlib_selectors)
+for _name in ('EVENT_READ', 'EVENT_WRITE', 'SelectorKey', 'BaseSelector', 'DefaultSelector',
+              'SelectSelector', 'PollSelector', 'EpollSelector', 'DevpollSelector', 'KqueueSelector'):
+    if hasattr(_stdlib_selectors, _name):
+        globals()[_name] = getattr(_stdlib_selectors, _name)
+
 # 聊天主页面（新版；若打开后被重定向到 /messages 也无需担心）
 CHAT_URL = "https://www.douyin.com/chat"
 MESSAGES_URL = "https://www.douyin.com/messages"
 
 # 已登录特征：出现私信导航 / 搜索框
 LOGIN_MARKERS = (
-    'text=私信',
-    'input[placeholder*="搜索"]',
-    '[role="textbox"][placeholder*="搜索"]',
     '[data-e2e="conversation-item"]',
+    '.conversationConversationItemwrapper',
+    'input.semi-input[placeholder="搜索"]',
 )
 
 # 未登录特征

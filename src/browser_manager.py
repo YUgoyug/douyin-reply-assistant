@@ -195,10 +195,9 @@ async def login_by_qr(cfg: dict[str, Any], timeout_seconds: int = 300) -> Path:
         print("请在自动打开的浏览器里，用手机抖音 App 扫码登录。")
         print(f"等待扫码，最长 {timeout_seconds} 秒……（登录后能看到私信页面即自动保存）")
         deadline = time.time() + timeout_seconds
+        chat = DouyinChat(page)
         while time.time() < deadline:
             await page.wait_for_timeout(2500)
-            url = page.url
-            chat = DouyinChat(page)
             state = await chat.login_state()
             if state == "ok":
                 await page.wait_for_timeout(4000)
@@ -207,8 +206,6 @@ async def login_by_qr(cfg: dict[str, Any], timeout_seconds: int = 300) -> Path:
                 return saved
             if state == "risk":
                 print("页面出现安全验证，请在浏览器里手动完成验证后继续等待……")
-            if "/chat" not in url and "/messages" not in url:
-                await page.goto(cfg["account"]["chat_url"], wait_until="domcontentloaded")
         raise LoginError(f"等待扫码超时（{timeout_seconds} 秒），请重试")
     finally:
         await session.stop()
